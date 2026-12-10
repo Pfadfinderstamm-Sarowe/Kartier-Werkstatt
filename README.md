@@ -19,19 +19,27 @@ Gemacht für Handy und Tablet, ohne Anmeldung, ohne Server-Logik.
 
 | Datei | Inhalt |
 | --- | --- |
-| `index.html` | Die komplette Anwendung (HTML, CSS, JavaScript) |
+| `index.html` | Aufbau und Gestaltung der Seite (HTML, CSS) |
+| `app.js` | Die Logik der Anwendung (JavaScript) |
 | `logo.png` | Logo des Stamms für Kopfzeile und Browser-Tab |
-| `jspdf.umd.min.js` | [jsPDF](https://github.com/parallax/jsPDF) 2.5.1 für den PDF-Export, lokal eingebunden |
+| `jspdf.umd.min.js` | [jsPDF](https://github.com/parallax/jsPDF) 4.2.1 für den PDF-Export, lokal eingebunden |
+| `.htaccess` | HTTPS-Weiterleitung und Sicherheits-Header für Apache-Webspace (z. B. Strato) |
 
 ## Veröffentlichen
 
-Alle drei Dateien in denselben Ordner auf einen beliebigen Webspace hochladen, z. B. nach `/karte/`. Es wird kein Build-Schritt und keine Datenbank gebraucht. Auch GitHub Pages funktioniert: unter *Settings → Pages* den Branch `main` und den Ordner `/ (root)` wählen.
+Diese fünf Dateien in einen eigenen Ordner auf dem Webspace hochladen, z. B. nach `/karte/`: `index.html`, `app.js`, `logo.png`, `jspdf.umd.min.js` und `.htaccess`. Es wird kein Build-Schritt und keine Datenbank gebraucht.
+
+Nicht hochladen: den Ordner `.git`, `README.md` und `Assets/`.
+
+Die `.htaccess` wirkt nur auf Apache-Servern (z. B. Strato) und nur für den Ordner, in dem sie liegt. Sie leitet auf HTTPS um und erlaubt dem Browser nur Inhalte vom eigenen Server. HTTPS muss dafür im Kundenbereich des Anbieters aktiviert sein. Zeigt die Seite nach dem Hochladen einen Serverfehler (500), unterstützt der Webspace eine der Einstellungen nicht: dann die `.htaccess` vorübergehend entfernen und Bescheid geben.
+
+Auch GitHub Pages funktioniert (unter *Settings → Pages* den Branch `main` und den Ordner `/ (root)` wählen), dort wird die `.htaccess` allerdings ignoriert.
 
 Zum Ausprobieren auf dem eigenen Rechner reicht es, `index.html` im Browser zu öffnen.
 
 ## Datenschutz
 
-Die Seite lädt nichts von fremden Servern. Die Messwerte werden nur im Browser des jeweiligen Geräts gespeichert (`localStorage`) und nirgendwohin übertragen. Zum Übertragen auf ein anderes Gerät gibt es in den Einstellungen „Messwerte kopieren“ und „Messwerte laden“.
+Die Seite lädt nichts von fremden Servern. Geladene Messwerte-Dateien werden vor der Übernahme geprüft: nur bekannte Felder, gültige Zahlen und gekürzte Texte werden übernommen, alles andere wird übersprungen. Die Messwerte werden nur im Browser des jeweiligen Geräts gespeichert (`localStorage`) und nirgendwohin übertragen. Zum Übertragen auf ein anderes Gerät gibt es in den Einstellungen „Messwerte kopieren“ und „Messwerte laden“.
 
 ## Lizenzen
 
