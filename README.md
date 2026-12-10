@@ -11,7 +11,8 @@ Gemacht für Handy und Tablet, ohne Anmeldung, ohne Server-Logik.
 - Richtung in Grad oder Strich, Entfernung in Metern oder Doppelschritten (Schrittlänge einstellbar)
 - Polygonzug (von Punkt zu Punkt) und Polaraufnahme (alles von einem Standpunkt aus)
 - Kontrollmessung zurück zu einem bekannten Punkt, mit Anzeige der Abweichung
-- Kartenzeichen (Baum, Gebäude, Wasser, Feuerstelle …) und Linien (Weg, Zaun, Bach)
+- Kartenzeichen (Baum, Gebäude, Wasser, Feuerstelle …) und Linien (Weg, Straße, Zaun, Mauer, Grenze, Bach)
+- Zwei vorhandene Punkte nachträglich verbinden, z. B. die angepeilten Ecken einer Wand zu einer Mauer, mit Anzeige der Länge
 - Punkte nachträglich ändern, umbenennen und löschen, mit Rückgängig
 - Export als PDF (Seite 1: Karte, Seite 2: Messprotokoll), als PNG-Bild oder als Datei mit den Messwerten
 

@@ -7,8 +7,21 @@ const fmt=(n,d=1)=>Number(n).toLocaleString('de-DE',{maximumFractionDigits:d});
 const KEY='kartier-werkstatt-v1';
 const MAG='#2f5d3a';
 const SYMS=[['punkt','Punkt'],['baum','Baum'],['haus','Gebäude'],['wasser','Wasser'],['feuer','Feuerstelle'],['bank','Bank'],['stein','Stein']];
-const LNS=[['none','Keine'],['weg','Weg'],['zaun','Zaun'],['bach','Bach']];
-const LST={weg:'stroke="#1a1a1a" stroke-width="2.5" stroke-dasharray="9 5"',zaun:'stroke="#1a1a1a" stroke-width="1.8"',bach:'stroke="#3b87de" stroke-width="3.5" stroke-linecap="round"'};
+const LNS=[['none','Keine'],['weg','Weg'],['strasse','Straße'],['zaun','Zaun'],['mauer','Mauer'],['grenze','Grenze'],['bach','Bach']];
+const LINK_LNS=LNS.filter(x=>x[0]!=='none');
+const lnName=v=>(LNS.find(x=>x[0]===v)||['',''])[1];
+/* Kartenstil je Linientyp, als Schichten von unten nach oben */
+const LST={
+  weg:['stroke="#1a1a1a" stroke-width="2.5" stroke-dasharray="9 5"'],
+  strasse:['stroke="#1a1a1a" stroke-width="8" stroke-linecap="round"','stroke="#f4c542" stroke-width="5" stroke-linecap="round"'],
+  zaun:['stroke="#1a1a1a" stroke-width="1.8"'],
+  mauer:['stroke="#3a3a3a" stroke-width="5" stroke-linecap="square"'],
+  grenze:['stroke="#7a2e8c" stroke-width="2.2" stroke-dasharray="12 4 2 4"'],
+  bach:['stroke="#3b87de" stroke-width="3.5" stroke-linecap="round"']};
+const LZ={strasse:0,bach:1};
+const hasLst=ln=>Object.prototype.hasOwnProperty.call(LST,ln);
+const lineSvg=(ln,d)=>(hasLst(ln)?LST[ln]:[]).map(a=>`<path d="${d}" ${a} fill="none"/>`).join('');
+const lineIcon=(ln,cls='ls')=>`<svg class="${cls}" viewBox="0 0 30 14" aria-hidden="true"><rect width="30" height="14" fill="#fff"/>${lineSvg(ln,'M3 7H27')}</svg>`;
 
 function symSvg(t,x,y){
   x=r1(x);y=r1(y);
@@ -25,7 +38,7 @@ function symSvg(t,x,y){
 }
 const icon=(t,cls='')=>`<svg class="${cls}" viewBox="-11 -11 22 22" aria-hidden="true">${symSvg(t,0,0)}</svg>`;
 
-function blank(){return {v:1,title:'Unsere Karte',startName:'Start',ang:'deg',step:1.5,rays:true,mode:'zug',next:1,meas:[],sample:false}}
+function blank(){return {v:1,title:'Unsere Karte',startName:'Start',ang:'deg',step:1.5,rays:true,mode:'zug',next:1,meas:[],links:[],lnext:1,sample:false}}
 function example(){
   const s=Object.assign(blank(),{title:'Gelände am Pfadfinderheim',startName:'Heim-Tür',sample:true,next:9});
   s.meas=[
@@ -37,10 +50,12 @@ function example(){
     {id:'p6',from:'p2',b:40,d:10,du:'ds',ln:'none',name:'Brunnen',sym:'wasser',target:null},
     {id:'p7',from:'S',b:300,d:9,du:'ds',ln:'none',name:'Großer Stein',sym:'stein',target:null},
     {id:'p8',from:'S',b:200,d:4,du:'ds',ln:'none',name:'Pfadfinderheim',sym:'haus',target:null}];
+  s.links=[{id:'l1',a:'p8',b:'p7',ln:'mauer'}];s.lnext=2;
   return s;
 }
 
 let st, calc, hist=[], view={cx:0,cy:0,s:4}, auto=true, sel='S', editId=null, W=0, H=0, dl=null;
+let pick=null, cOn=false, linkEdit=null;
 /* Messwerte von außen (Datei, Einfügen, gespeicherter Stand) nie ungeprüft übernehmen:
    nur bekannte Felder, Zahlen im gültigen Bereich, Texte gekürzt, Verweise nur auf frühere Punkte. */
 function clean(o){
@@ -62,7 +77,16 @@ function clean(o){
     used.add(id);if(!target)pts.add(id);max=Math.max(max,+id.slice(1));
   }
   s.next=Math.max(num(o.next,1,1e7,1),max+1);
-  return {s,skipped:o.meas.length-s.meas.length};
+  const lk=Array.isArray(o.links)?o.links.slice(0,2000):[],lused=new Set();let lmax=0;
+  s.links=[];
+  for(const k of lk){
+    if(!k||typeof k!=='object')continue;
+    const id=typeof k.id==='string'&&/^l\d{1,7}$/.test(k.id)&&!lused.has(k.id)?k.id:null;
+    if(!id||!pts.has(k.a)||!pts.has(k.b)||k.a===k.b||!LINK_LNS.some(x=>x[0]===k.ln))continue;
+    s.links.push({id,a:k.a,b:k.b,ln:k.ln});lused.add(id);lmax=Math.max(lmax,+id.slice(1));
+  }
+  s.lnext=Math.max(num(o.lnext,1,1e7,1),lmax+1);
+  return {s,skipped:o.meas.length-s.meas.length+lk.length-s.links.length};
 }
 try{const raw=localStorage.getItem(KEY);st=raw?clean(JSON.parse(raw)).s:example()}catch(e){st=example()}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
@@ -88,7 +112,8 @@ function compute(){
       map[m.id]=p;pts.push(p);legs.push({m,f,p,ex,ey,md});
     }
   }
-  return {pts,map,legs};
+  const links=st.links.map(k=>({k,a:map[k.a],b:map[k.b]})).filter(x=>x.a&&x.b);
+  return {pts,map,legs,links};
 }
 
 function nice(raw){const p=10**Math.floor(Math.log10(raw)),f=raw/p;return (f<1.5?1:f<3.5?2:f<7.5?5:10)*p}
@@ -130,11 +155,20 @@ function render(w,h,v,o){
   for(let x=Math.ceil(x0/g)*g;x<=x1;x+=g)gp+=`M${X(x)} 0V${h}`;
   for(let y=Math.ceil(y0/g)*g;y<=y1;y+=g)gp+=`M0 ${Y(y)}H${w}`;
   s+=`<path d="${gp}" stroke="#ebe4d6" stroke-width="1" fill="none"/>`;
+  const lines=[];
   for(const l of calc.legs){
     if(l.bad)continue;
     const to=l.p||l.t,d=`M${X(l.f.x)} ${Y(l.f.y)}L${X(to.x)} ${Y(to.y)}`;
-    if(l.m.ln!=='none'&&LST[l.m.ln])s+=`<path d="${d}" ${LST[l.m.ln]} fill="none"/>`;
+    if(l.m.ln!=='none'&&hasLst(l.m.ln))lines.push([l.m.ln,d]);
     else if(o.rays)s+=`<path d="${d}" stroke="${MAG}" stroke-opacity=".35" stroke-width="1.3" stroke-dasharray="3 5" fill="none"/>`;
+  }
+  for(const c of calc.links)lines.push([c.k.ln,`M${X(c.a.x)} ${Y(c.a.y)}L${X(c.b.x)} ${Y(c.b.y)}`]);
+  lines.sort((a,b)=>(LZ[a[0]]??2)-(LZ[b[0]]??2));
+  for(const [ln,d] of lines)s+=lineSvg(ln,d);
+  if(o.conn){
+    const {a,b}=o.conn;
+    if(a&&b)s+=`<path d="M${X(a.x)} ${Y(a.y)}L${X(b.x)} ${Y(b.y)}" stroke="${MAG}" stroke-width="3" stroke-dasharray="6 4" fill="none"/>`;
+    for(const p of [a,b])if(p)s+=`<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="13" fill="none" stroke="${MAG}" stroke-width="2.5" stroke-dasharray="4 3"/>`;
   }
   for(const l of calc.legs){
     if(!l.t)continue;
@@ -169,7 +203,7 @@ function draw(){
   W=fig.clientWidth;H=fig.clientHeight;if(!W||!H)return;
   if(auto)view=fit(W,H,Math.min(48,W/10),Math.min(110,W/4));
   svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
-  svg.innerHTML=render(W,H,view,{sel,ghost:ghost(),rays:st.rays});
+  svg.innerHTML=render(W,H,view,{sel,ghost:ghost(),rays:st.rays,conn:connPreview()});
 }
 const ro=new ResizeObserver(draw);ro.observe(fig);
 
@@ -200,7 +234,7 @@ function renderList(){
   $('list').innerHTML=startRow+calc.legs.map((l,i)=>{
     const m=l.m,from=calc.map[m.from],fn=from?esc(from.name||'Punkt'):'?';
     const dist=m.du==='ds'?`${fmt(m.d)} Doppelschritte = ${fmt(meters(m))} m`:`${fmt(m.d)} m`;
-    const ln=m.ln!=='none'?' · '+LNS.find(x=>x[0]===m.ln)[1]:'';
+    const ln=m.ln!=='none'?' · '+lnName(m.ln):'';
     let ic,head,meta=`von ${fn} · ${fmtAng(m.b)} · ${dist}${ln}`;
     if(m.target){
       ic=`<svg class="ic" viewBox="-11 -11 22 22" aria-hidden="true"><path d="M-5 -5l10 10m0 -10l-10 10" stroke="#d62d2d" stroke-width="2.4"/></svg>`;
@@ -220,7 +254,7 @@ function refresh(){
   $('bear').placeholder=st.ang==='mil'?'08-00':'45';
   $('dsHint').textContent=`1 Doppelschritt = ${fmt(st.step,2)} m (in den Einstellungen anpassen)`;
   setRadio('mode',st.mode);
-  fillSelects();renderList();
+  fillSelects();renderList();fillConnect();renderLinks();
   const b=bounds(),n=calc.pts.length;
   $('stat').textContent=`${n} ${n===1?'Punkt':'Punkte'} · Gelände ca. ${fmt(b.x1-b.x0,0)} × ${fmt(b.y1-b.y0,0)} m · Karte ziehen und mit zwei Fingern zoomen`;
   $('bUndo').disabled=!hist.length;
@@ -233,10 +267,78 @@ function toast(msg,undo){
   clearTimeout(tT);tT=setTimeout(()=>$('toast').hidden=true,4500);
 }
 function commit(fn){hist.push(JSON.stringify(st));if(hist.length>60)hist.shift();fn();save();refresh()}
-function undo(){if(!hist.length)return;st=JSON.parse(hist.pop());editId=null;formMode();save();auto=true;refresh();toast('Rückgängig gemacht')}
+function undo(){if(!hist.length)return;st=JSON.parse(hist.pop());editId=null;formMode();linkEdit=null;pick=null;cOn=false;connMode();save();auto=true;refresh();toast('Rückgängig gemacht')}
 
 $('syms').innerHTML=SYMS.map(([v,t],i)=>`<label class="chip"><input type="radio" name="sym" value="${v}"${i?'':' checked'}><span>${icon(v)}${t}</span></label>`).join('');
-$('lns').innerHTML=LNS.map(([v,t],i)=>`<label class="chip"><input type="radio" name="ln" value="${v}"${i===1?' checked':''}><span>${t}</span></label>`).join('');
+$('lns').innerHTML=LNS.map(([v,t],i)=>`<label class="chip"><input type="radio" name="ln" value="${v}"${i===1?' checked':''}><span>${v==='none'?'':lineIcon(v)}${t}</span></label>`).join('');
+$('clns').innerHTML=LINK_LNS.map(([v,t])=>`<label class="chip"><input type="radio" name="cln" value="${v}"${v==='mauer'?' checked':''}><span>${lineIcon(v)}${t}</span></label>`).join('');
+
+/* Verbindungen zwischen zwei vorhandenen Punkten */
+const ptName=id=>(calc.map[id]||{}).name||'Punkt';
+function connPreview(){
+  if(!cOn)return null;
+  const a=calc.map[$('ca').value],b=calc.map[$('cb').value];
+  return {a:pick==='a'?null:a,b:pick?null:(b&&b!==a?b:null)};
+}
+function fillConnect(){
+  for(const [id,def] of [['ca',0],['cb',1]]){
+    const el=$(id),v=el.value;
+    el.innerHTML=calc.pts.map(p=>`<option value="${esc(p.id)}">${esc(p.name||'Punkt')}</option>`).join('');
+    if(calc.map[v])el.value=v;else if(calc.pts[def])el.value=calc.pts[def].id;
+  }
+}
+function renderLinks(){
+  const list=calc.links;
+  $('clist').hidden=!list.length;
+  $('clist').innerHTML=list.map(({k,a,b})=>`<li class="${k.id===linkEdit?'on':''}"><span class="n"></span>${lineIcon(k.ln,'ic ls')}<div><b>${esc(a.name||'Punkt')} – ${esc(b.name||'Punkt')}</b><span class="m" style="display:block">${lnName(k.ln)} · ${fmt(Math.hypot(a.x-b.x,a.y-b.y))} m lang</span></div><div class="acts"><button type="button" data-le="${esc(k.id)}">Ändern</button><button type="button" data-ld="${esc(k.id)}" aria-label="Verbindung löschen">✕</button></div></li>`).join('');
+}
+function connMode(){
+  const e=!!linkEdit;
+  $('cTitle').textContent=e?'Verbindung ändern':'Punkte verbinden';
+  $('cGo').textContent=e?'Änderung speichern':'Verbindung einzeichnen';
+  $('cCancel').hidden=!(e||cOn);
+  $('cPick').textContent=pick?'Antippen abbrechen':'Punkte auf der Karte antippen';
+  $('cPick').setAttribute('aria-pressed',pick?'true':'false');
+}
+function connReset(){pick=null;cOn=false;linkEdit=null;$('cErr').textContent='';connMode();renderLinks();draw()}
+for(const id of ['ca','cb'])$(id).addEventListener('change',()=>{cOn=true;pick=null;connMode();draw()});
+document.querySelectorAll('input[name=cln]').forEach(r=>r.addEventListener('change',()=>{cOn=true;connMode()}));
+$('cPick').onclick=()=>{
+  if(pick){pick=null;connMode();draw();return}
+  pick='a';cOn=true;connMode();draw();toast('Ersten Punkt auf der Karte antippen');
+  $('fig').scrollIntoView({behavior:'smooth',block:'nearest'});
+};
+$('cCancel').onclick=connReset;
+$('cf').addEventListener('submit',e=>{
+  e.preventDefault();
+  const a=$('ca').value,b=$('cb').value,ln=radio('cln');
+  let er='';
+  if(!calc.map[a]||!calc.map[b])er='Bitte zwei Punkte auswählen.';
+  else if(a===b)er='Bitte zwei verschiedene Punkte auswählen.';
+  else if(st.links.some(k=>k.id!==linkEdit&&k.ln===ln&&((k.a===a&&k.b===b)||(k.a===b&&k.b===a))))er='Diese Verbindung ist schon eingezeichnet.';
+  $('cErr').textContent=er;if(er)return;
+  const old=linkEdit?st.links.find(k=>k.id===linkEdit):null;
+  commit(()=>{
+    if(old)Object.assign(old,{a,b,ln});
+    else{st.links.push({id:'l'+st.lnext,a,b,ln});st.lnext++}
+  });
+  toast(`${lnName(ln)} ${old?'geändert':'eingezeichnet'}: ${ptName(a)} – ${ptName(b)}`,true);
+  connReset();
+});
+$('clist').addEventListener('click',e=>{
+  const bt=e.target.closest('button');if(!bt)return;
+  if(bt.dataset.le){
+    const k=st.links.find(x=>x.id===bt.dataset.le);if(!k)return;
+    linkEdit=k.id;cOn=true;pick=null;$('ca').value=k.a;$('cb').value=k.b;setRadio('cln',k.ln);
+    connMode();renderLinks();draw();$('cf').scrollIntoView({behavior:'smooth',block:'start'});
+  }
+  if(bt.dataset.ld){
+    const id=bt.dataset.ld;
+    commit(()=>{st.links=st.links.filter(k=>k.id!==id)});
+    if(linkEdit===id)connReset();
+    toast('Verbindung gelöscht',true);
+  }
+});
 
 function tmView(){const c=radio('tm')==='chk';$('newBox').hidden=c;$('chkBox').hidden=!c}
 function formMode(){
@@ -295,8 +397,10 @@ $('list').addEventListener('click',e=>{
   if(bt.dataset.d){
     const del=new Set([bt.dataset.d]);
     for(const m of st.meas)if(del.has(m.from)||del.has(m.target))del.add(m.id);
-    commit(()=>{st.meas=st.meas.filter(m=>!del.has(m.id));if(del.has(sel))sel='S';if(del.has(editId)){editId=null;formMode();clearForm()}});
-    toast(del.size>1?`${del.size} Messungen gelöscht (auch alle, die von dort ausgingen)`:'Messung gelöscht',true);
+    const nl=st.links.filter(k=>del.has(k.a)||del.has(k.b)).length;
+    commit(()=>{st.meas=st.meas.filter(m=>!del.has(m.id));st.links=st.links.filter(k=>!del.has(k.a)&&!del.has(k.b));if(del.has(sel))sel='S';if(del.has(editId)){editId=null;formMode();clearForm()}});
+    if(linkEdit&&!st.links.some(k=>k.id===linkEdit))connReset();
+    toast((del.size>1?`${del.size} Messungen gelöscht (auch alle, die von dort ausgingen)`:'Messung gelöscht')+(nl?`, ${nl} ${nl===1?'Verbindung':'Verbindungen'} entfernt`:''),true);
   }
 });
 
@@ -318,7 +422,8 @@ function zoomAt(p,k){
 }
 const pair=()=>{const [a,b]=[...ptrs.values()];return {d:Math.hypot(a.x-b.x,a.y-b.y),x:(a.x+b.x)/2,y:(a.y+b.y)/2}};
 svg.addEventListener('pointerdown',e=>{
-  svg.setPointerCapture(e.pointerId);const p=pos(e);ptrs.set(e.pointerId,p);
+  try{svg.setPointerCapture(e.pointerId)}catch(_){}
+  const p=pos(e);ptrs.set(e.pointerId,p);
   if(ptrs.size===1){moved=false;start=p}
   if(ptrs.size===2){pinch=pair();moved=true}
 });
@@ -342,7 +447,13 @@ function up(e){
   if(!moved&&e.type==='pointerup'){
     let best=null,bd=30;
     for(const q of calc.pts){const d=Math.hypot(W/2+(q.x-view.cx)*view.s-p.x,H/2-(q.y-view.cy)*view.s-p.y);if(d<bd){bd=d;best=q}}
-    if(best&&[...$('from').options].some(o=>o.value===best.id)){sel=best.id;fillSelects();draw();toast(`Standpunkt: ${best.name||'Punkt'}`)}
+    if(best&&pick==='a'){$('ca').value=best.id;pick='b';connMode();draw();toast(`${best.name||'Punkt'} gewählt. Jetzt den zweiten Punkt antippen`)}
+    else if(best&&pick==='b'){
+      if(best.id===$('ca').value){toast('Bitte einen anderen Punkt antippen');return}
+      $('cb').value=best.id;pick=null;connMode();draw();toast('Linienart wählen und „Verbindung einzeichnen“ tippen');
+      $('cGo').scrollIntoView({behavior:'smooth',block:'center'});
+    }
+    else if(best&&[...$('from').options].some(o=>o.value===best.id)){sel=best.id;fillSelects();draw();toast(`Standpunkt: ${best.name||'Punkt'}`)}
   }
 }
 svg.addEventListener('pointerup',up);svg.addEventListener('pointercancel',up);
@@ -429,9 +540,15 @@ async function buildPdf(){
     const dist=m.du==='ds'?`${fmt(m.d)} DS = ${fmt(meters(m))} m`:`${fmt(m.d)} m`;
     let nm,last;
     if(m.target){nm='Kontrolle: '+(l.t?l.t.name||'Punkt':'?');last=l.bad?'':`Abweichung ${fmt(l.err)} m (${fmt(l.err/l.route*100)} %)`}
-    else{nm=m.name||'Punkt';last=m.ln!=='none'?LNS.find(x=>x[0]===m.ln)[1]:''}
+    else{nm=m.name||'Punkt';last=m.ln!=='none'?lnName(m.ln):''}
     row([i+1,nm,from?from.name||'Punkt':'?',fmtAng(m.b),dist,last]);
   });
+  if(calc.links.length){
+    y+=6;
+    row(['','Verbindung von','bis','Länge','','Linie'],true);
+    doc.line(14,y-4.5,283,y-4.5);
+    calc.links.forEach(({k,a,b},i)=>row([`V${i+1}`,a.name||'Punkt',b.name||'Punkt',`${fmt(Math.hypot(a.x-b.x,a.y-b.y))} m`,'',lnName(k.ln)]));
+  }
   return doc.output('blob');
 }
 const pdfClick=async()=>{
@@ -444,5 +561,5 @@ const showDl=()=>{for(const id of ['bPng','bJson','bPdf','bPdf2'])$(id).hidden=f
 if(window.claude?.use)window.claude.use('downloads').then(d=>{dl=d;if(d)showDl()}).catch(()=>{});
 else{dl={save:async({filename,data})=>{const u=URL.createObjectURL(data),a=document.createElement('a');a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000)}};showDl()}
 
-formMode();tmView();refresh();
+formMode();tmView();connMode();refresh();
 }
